@@ -8,21 +8,14 @@ Run with:
 """
 import pytest
 
-import load
 from harness import TestHarness
-import explorer.db.store as store_module
 
-def test_plugin_start3_resolves_version_from_the_version_file(harness:TestHarness, tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(store_module, "resolve_db_path", lambda: tmp_path / "explorer.sqlite")
-
+def test_plugin_start3_resolves_version_from_the_version_file(harness:TestHarness, tmp_path) -> None:
+    import load
     (tmp_path / "version").write_text("9.9.9")
-    try:
-        load.plugin_start3(str(tmp_path))
+    load.plugin_start3(str(tmp_path))
 
-        assert load.VERSION == "9.9.9"
-    finally:
-        # session-global state -- mustn't leak into later tests
-        load.plugin_start3(str(harness.plugin_dir))
+    assert load.VERSION == "9.9.9"
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])

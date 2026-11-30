@@ -4,53 +4,30 @@ Unit tests for the overlay system summary (explorer/ui/overlay_summary.py).
 Run with:
     .venv/bin/python -m pytest tests/test_overlay_summary.py -v --tb=short
 
-`harness` (session-scoped, one shared Tk root) comes from conftest.py -- the default overlay
-mode ('Modern') is already active, no per-test marker needed.
+`harness` (a fresh plugin per test) comes from conftest.py; its default overlay mocks need no marker.
 """
 import pytest
-from typing import Generator
 
-from harness import TestHarness, reset_plugin_modules
+from harness import TestHarness
 from explorer.ui.overlay_summary import FRAME_PREFIX, MAX_BODY_LINES
-from explorer.state import state as explorer_state
 from explorer.ui.overlay_summary import ANCHOR_X, CURRENT_BODY_INDENT_PX, ANCHOR_Y, HEADER_LINE_HEIGHT_PX, LINE_HEIGHT_PX
 from explorer.util import now_iso
 from explorer.constants import CFG_OVERLAY_SUMMARY_ENABLED, CFG_PANEL_ENABLED
-import explorer.db.store as store_module
-import explorer.session_persist as session_persist_module
-from explorer.context import Context
-
-@pytest.fixture
-def plugin(harness:TestHarness, tmp_path, monkeypatch) -> Generator[TestHarness, None, None]:
-    explorer_state.reset_all()
-
-    monkeypatch.setattr(store_module, "resolve_db_path", lambda: tmp_path / "explorer.sqlite")
-
-    monkeypatch.setattr(session_persist_module, "resolve_session_path", lambda: tmp_path / "session_state.json")
-
-    reset_plugin_modules()
-    from load import plugin_start3, plugin_app, plugin_stop, journal_entry
-    plugin_start3(str(harness.plugin_dir))
-    plugin_app(harness.parent)
-
-    harness.journal_handlers.clear()
-    harness.register_journal_handler(journal_entry, "Testy", "Deltius", False)
-
-    yield harness
-
-    plugin_stop()
-    harness.assert_no_unhandled_exceptions()
 
 class TestSystemSummaryOverlay:
 
-    def test_render_is_a_safe_noop_with_no_system_known_yet(self, plugin:TestHarness) -> None:
+    def test_render_is_a_safe_noop_with_no_system_known_yet(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
         assert Context.summary_overlay is not None and Context.store is not None
         Context.summary_overlay.render(Context.store, explorer_state) # must not raise
         assert Context.summary_overlay.overlay._overlay.messages == {}
 
-    def test_render_shows_header_and_flagged_body_lines(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_render_shows_header_and_flagged_body_lines(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None and Context.panel is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -68,9 +45,11 @@ class TestSystemSummaryOverlay:
         assert body_line[1].startswith("A 1")
         assert "1M Cr" in body_line[1]
 
-    def test_render_caps_body_lines_and_shows_an_overflow_count(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_render_caps_body_lines_and_shows_an_overflow_count(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -85,9 +64,11 @@ class TestSystemSummaryOverlay:
         assert f"{FRAME_PREFIX}body-{MAX_BODY_LINES}" not in messages
         assert messages[f"{FRAME_PREFIX}overflow"][1] == "+2 more"
 
-    def test_species_lines_count_toward_the_cap(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_species_lines_count_toward_the_cap(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -107,7 +88,7 @@ class TestSystemSummaryOverlay:
         assert f"{FRAME_PREFIX}body-1" in messages and f"{FRAME_PREFIX}body-2" not in messages # 1 + 4 + 1 rows
         assert messages[f"{FRAME_PREFIX}overflow"][1] == f"+{MAX_BODY_LINES} more"
 
-    def test_render_shows_current_body_species_progress(self, plugin:TestHarness) -> None:
+    def test_render_shows_current_body_species_progress(self, harness:TestHarness) -> None:
         """
         Real feature gap: the overlay only ever mirrored the top-level flagged-body list, never
         the per-species detail for whichever body you're actually standing on -- the panel's
@@ -115,8 +96,10 @@ class TestSystemSummaryOverlay:
         _exobio_progress_row() directly so the wording/values can't drift from the panel. No
         header line, same as the panel's own nesting -- just indented under the body above it.
         """
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -135,12 +118,14 @@ class TestSystemSummaryOverlay:
         assert "2/3" in current_line[1]
         assert current_line[3] == ANCHOR_X + CURRENT_BODY_INDENT_PX # indented, not at the left margin
 
-    def test_current_body_species_are_not_truncated(self, plugin:TestHarness) -> None:
+    def test_current_body_species_are_not_truncated(self, harness:TestHarness) -> None:
         """ Unlike the flagged-body list (capped, with a "+N
         more" hint), the current body's species list has no
         overflow indicator -- every genus must show. """
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -159,10 +144,12 @@ class TestSystemSummaryOverlay:
         for i in range(len(genera)):
             assert f"{FRAME_PREFIX}current-{i}" in messages
 
-    def test_current_body_section_hidden_once_fully_sampled(self, plugin:TestHarness) -> None:
+    def test_current_body_section_hidden_once_fully_sampled(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -178,11 +165,13 @@ class TestSystemSummaryOverlay:
         messages = Context.summary_overlay.overlay._overlay.messages
         assert f"{FRAME_PREFIX}current-0" not in messages
 
-    def test_current_body_section_absent_off_foot_with_no_genus_known(self, plugin:TestHarness) -> None:
+    def test_current_body_section_absent_off_foot_with_no_genus_known(self, harness:TestHarness) -> None:
         """ Flying over a body with no confirmed genus and no prediction -- nothing worth
         showing yet, matching the panel's own gating. """
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -197,7 +186,7 @@ class TestSystemSummaryOverlay:
         messages = Context.summary_overlay.overlay._overlay.messages
         assert f"{FRAME_PREFIX}current-0" not in messages
 
-    def test_a_body_dropping_off_the_list_clears_immediately_not_after_ttl(self, plugin:TestHarness) -> None:
+    def test_a_body_dropping_off_the_list_clears_immediately_not_after_ttl(self, harness:TestHarness) -> None:
         """
         Real-world regression: mapping a body drops it from the panel's list synchronously,
         but the overlay only used to stop RE-SENDING that body's frame, relying on its own TTL
@@ -206,8 +195,10 @@ class TestSystemSummaryOverlay:
         to that long. render() must now explicitly clear a dropped slot the moment it notices a
         body dropped out of the flagged list, not just stop refreshing it.
         """
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -222,9 +213,11 @@ class TestSystemSummaryOverlay:
         Context.summary_overlay.render(Context.store, explorer_state)
         assert Context.summary_overlay.overlay._overlay.messages[f"{FRAME_PREFIX}body-0"][1] == ""
 
-    def test_overflow_line_clears_immediately_once_the_count_no_longer_needs_it(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_overflow_line_clears_immediately_once_the_count_no_longer_needs_it(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -243,10 +236,12 @@ class TestSystemSummaryOverlay:
         Context.summary_overlay.render(Context.store, explorer_state)
         assert Context.summary_overlay.overlay._overlay.messages[f"{FRAME_PREFIX}overflow"][1] == ""
 
-    def test_current_body_line_clears_immediately_once_fully_sampled(self, plugin:TestHarness) -> None:
+    def test_current_body_line_clears_immediately_once_fully_sampled(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -265,15 +260,17 @@ class TestSystemSummaryOverlay:
         Context.summary_overlay.render(Context.store, explorer_state)
         assert Context.summary_overlay.overlay._overlay.messages[f"{FRAME_PREFIX}current-0"][1] == ""
 
-    def test_current_body_detail_nests_under_its_own_row_not_the_end(self, plugin:TestHarness) -> None:
+    def test_current_body_detail_nests_under_its_own_row_not_the_end(self, harness:TestHarness) -> None:
         """
         Real-world report: bodies 2a/2b/2c all had biology, landed on 2a, and the panel nested
         the species detail directly under 2a's own row while the overlay always appended it
         after the whole list instead -- render() must interleave, matching the panel exactly.
         """
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         assert explorer_state.cmdr_id is not None and explorer_state.system_id is not None
@@ -301,10 +298,12 @@ class TestSystemSummaryOverlay:
         assert "A 3" in messages[f"{FRAME_PREFIX}body-2"][1] # pushed down below the interleaved detail
         assert messages[f"{FRAME_PREFIX}body-2"][4] == base_y + LINE_HEIGHT_PX * 3
 
-    def test_disabling_the_summary_mid_session_clears_everything_immediately(self, plugin:TestHarness) -> None:
+    def test_disabling_the_summary_mid_session_clears_everything_immediately(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None and explorer_state.cmdr_id is not None
         assert explorer_state.system_id is not None
@@ -315,68 +314,78 @@ class TestSystemSummaryOverlay:
         messages = Context.summary_overlay.overlay._overlay.messages
         assert messages[f"{FRAME_PREFIX}header"][1] != "" and messages[f"{FRAME_PREFIX}body-0"][1] != ""
 
-        plugin.config.set(CFG_OVERLAY_SUMMARY_ENABLED, False)
+        harness.config.set(CFG_OVERLAY_SUMMARY_ENABLED, False)
         Context.summary_overlay.render(Context.store, explorer_state)
 
         assert messages[f"{FRAME_PREFIX}header"][1] == ""
         assert messages[f"{FRAME_PREFIX}body-0"][1] == ""
 
-    def test_render_respects_summary_disabled_config(self, plugin:TestHarness) -> None:
+    def test_render_respects_summary_disabled_config(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
-        plugin.config.set(CFG_OVERLAY_SUMMARY_ENABLED, False)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
+        harness.config.set(CFG_OVERLAY_SUMMARY_ENABLED, False)
 
         assert Context.store is not None and Context.summary_overlay is not None
         Context.summary_overlay.render(Context.store, explorer_state)
 
-        assert Context.summary_overlay.overlay._overlay.messages == {}
+        assert all(m[1] == '' for m in Context.summary_overlay.overlay._overlay.messages.values()) # only clears, nothing shown
 
-    def test_render_is_a_noop_while_docked(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_render_is_a_noop_while_docked(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         explorer_state.docked = True
         Context.summary_overlay.render(Context.store, explorer_state)
 
-        assert Context.summary_overlay.overlay._overlay.messages == {}
+        assert all(m[1] == '' for m in Context.summary_overlay.overlay._overlay.messages.values()) # only clears, nothing shown
 
-    def test_render_is_a_noop_on_foot_in_a_station(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_render_is_a_noop_on_foot_in_a_station(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         explorer_state.on_foot_in_station = True
         Context.summary_overlay.render(Context.store, explorer_state)
 
-        assert Context.summary_overlay.overlay._overlay.messages == {}
+        assert all(m[1] == '' for m in Context.summary_overlay.overlay._overlay.messages.values()) # only clears, nothing shown
 
-    def test_render_is_a_noop_while_a_ui_panel_has_focus(self, plugin:TestHarness) -> None:
+    def test_render_is_a_noop_while_a_ui_panel_has_focus(self, harness:TestHarness) -> None:
         """ e.g. galaxy map / system map open in the ship -- GuiFocus != 0. """
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
         from edmc_data import GuiFocusGalaxyMap # type: ignore
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.summary_overlay is not None
         explorer_state.gui_focus = GuiFocusGalaxyMap
         Context.summary_overlay.render(Context.store, explorer_state)
 
-        assert Context.summary_overlay.overlay._overlay.messages == {}
+        assert all(m[1] == '' for m in Context.summary_overlay.overlay._overlay.messages.values()) # only clears, nothing shown
 
-    def test_render_respects_panel_hidden_via_show_hide_toggle(self, plugin:TestHarness) -> None:
+    def test_render_respects_panel_hidden_via_show_hide_toggle(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
-        plugin.config.set(CFG_PANEL_ENABLED, False)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
+        harness.config.set(CFG_PANEL_ENABLED, False)
         try:
             assert Context.store is not None and Context.summary_overlay is not None
             Context.summary_overlay.render(Context.store, explorer_state)
 
-            assert Context.summary_overlay.overlay._overlay.messages == {}
+            assert all(m[1] == '' for m in Context.summary_overlay.overlay._overlay.messages.values()) # only clears, nothing shown
         finally:
-            plugin.config.set(CFG_PANEL_ENABLED, True) # broad-impact flag -- must not leak to other tests
+            harness.config.set(CFG_PANEL_ENABLED, True) # broad-impact flag -- must not leak to other tests
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])

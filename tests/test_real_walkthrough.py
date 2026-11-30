@@ -17,41 +17,16 @@ Run with:
     .venv/bin/python -m pytest tests/test_real_walkthrough.py -v --tb=short
 """
 import sqlite3
-import pytest
-from typing import Generator
 
-from harness import TestHarness, reset_plugin_modules
-from explorer.state import state as explorer_state
-import explorer.db.store as store_module
-import explorer.session_persist as session_persist_module
-from explorer.context import Context
-
-@pytest.fixture
-def plugin(harness:TestHarness, tmp_path, monkeypatch) -> Generator[TestHarness, None, None]:
-    explorer_state.reset_all()
-
-    monkeypatch.setattr(store_module, "resolve_db_path", lambda: tmp_path / "explorer.sqlite")
-
-    monkeypatch.setattr(session_persist_module, "resolve_session_path", lambda: tmp_path / "session_state.json")
-
-    reset_plugin_modules()
-    from load import plugin_start3, plugin_app, plugin_stop, journal_entry
-    plugin_start3(str(harness.plugin_dir))
-    plugin_app(harness.parent)
-
-    harness.journal_handlers.clear()
-    harness.register_journal_handler(journal_entry, "TestCmdr", "Eol Prou IT-S c4-201", False)
-
-    yield harness
-
-    plugin_stop()
-    harness.assert_no_unhandled_exceptions()
+from harness import TestHarness
 
 class TestEolProuWalkthrough:
 
-    def test_full_walkthrough(self, plugin:TestHarness) -> None:
-        plugin.load_events("real_walkthrough.json")
-        plugin.play_sequence("eol_prou_walkthrough", delay=0.0)
+    def test_full_walkthrough(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("real_walkthrough.json")
+        harness.play_sequence("eol_prou_walkthrough", delay=0.0)
 
         assert Context.store is not None
         state = explorer_state
@@ -77,7 +52,7 @@ class TestEolProuWalkthrough:
         # WasFootfalled was false on every real Scan of this body.
         assert Context.store.get_pending_exobiology_value(state.cmdr_id) == 5 * (1_000_000 + 11_873_200 + 1_000_000)
 
-        plugin.play_sequence("sell_organic_data", delay=0.0)
+        harness.play_sequence("sell_organic_data", delay=0.0)
 
         assert all(row["sold"] == 1 for row in Context.store.get_species_progress(body_pk))
         assert Context.store.get_pending_exobiology_value(state.cmdr_id) == 0 # all 3 sold, regardless of species named
@@ -92,12 +67,15 @@ class TestRealCycle:
     """ Real 2026-08-23 session: jump, honk, scan, DSS, sample, then sell both data types. """
 
     def _system(self, name:str) -> sqlite3.Row:
+        from explorer.context import Context
         assert Context.store is not None
         return Context.store.conn.execute("SELECT * FROM systems WHERE name = ?", (name,)).fetchone()
 
-    def test_full_cycle(self, plugin:TestHarness) -> None:
-        plugin.load_events("real_cycle.json")
-        plugin.play_sequence("explore", delay=0.0)
+    def test_full_cycle(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("real_cycle.json")
+        harness.play_sequence("explore", delay=0.0)
 
         store = Context.store
         assert store is not None
@@ -118,11 +96,11 @@ class TestRealCycle:
         assert store.get_pending_exobiology_value(cmdr_id) == 57_032_400
         assert store.get_pending_cartography_value(cmdr_id) > 0
 
-        plugin.play_sequence("sell_cartography", delay=0.0)
+        harness.play_sequence("sell_cartography", delay=0.0)
         assert self._system("Eol Prou YI-W b17-57")["sold_at"] is not None
         assert self._system("Eol Prou YI-W b17-69")["sold_at"] is None # really sold in a later session
         assert store.get_sale_totals(cmdr_id)["cartography"] == 35_533_177 + 37_567_861 + 191_063
 
-        plugin.play_sequence("sell_organic", delay=0.0)
+        harness.play_sequence("sell_organic", delay=0.0)
         assert store.get_pending_exobiology_value(cmdr_id) == 0
         assert store.get_sale_totals(cmdr_id)["exobiology"] == 57_032_400

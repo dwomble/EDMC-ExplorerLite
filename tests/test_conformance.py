@@ -10,52 +10,23 @@ Run with:
 plugin_start3/plugin_stop fresh per test on that shared root.
 """
 import pytest
-from typing import Generator
 
-from harness import TestHarness, reset_plugin_modules
+from harness import TestHarness
 
 from explorer.constants import CFG_SCAN_VALUE_THRESHOLD
-from explorer.state import state as explorer_state
-import explorer.db.store as store_module
-import explorer.session_persist as session_persist_module
-from explorer.context import Context
 
 @pytest.fixture
-def plugin(harness:TestHarness, tmp_path, monkeypatch) -> Generator[TestHarness, None, None]:
-    # explorer.state.state is a module-level singleton (correct for production -- it should
-    # persist across a real EDMC session) but isn't reset by reset_plugin_modules(), so it
-    # must be reset explicitly here for test isolation across separate temp DBs.
-    explorer_state.reset_all()
-
-    # Redirect the DB to a per-test temp path so tests don't accumulate state across runs.
-    monkeypatch.setattr(store_module, "resolve_db_path", lambda: tmp_path / "explorer.sqlite")
-
-    monkeypatch.setattr(session_persist_module, "resolve_session_path", lambda: tmp_path / "session_state.json")
-
-    # Low threshold so this fixture's modest test values reliably clear it, independent of
-    # exact cartography-formula fidelity (which is explicitly approximate, see cartography.py).
-    harness.config.set(CFG_SCAN_VALUE_THRESHOLD, 50000)
-
-    reset_plugin_modules() # fresh `load` module state (updater/store/panel globals) per test
-    from load import plugin_start3, plugin_app, plugin_stop, journal_entry, dashboard_entry
-    plugin_start3(str(harness.plugin_dir))
-    plugin_app(harness.parent)
-
-    harness.journal_handlers.clear() # avoid accumulating handlers across tests on this shared harness
-    harness.register_journal_handler(journal_entry, "Testy", "Deltius", False)
-    harness.dashboard_handlers.clear()
-    harness.register_dashboard_handler(dashboard_entry)
-
-    yield harness
-
-    plugin_stop()
-    harness.assert_no_unhandled_exceptions()
+def pre_start():
+    """Low scan value threshold so modest test values clear it."""
+    return lambda request, harness: harness.config.set(CFG_SCAN_VALUE_THRESHOLD, 50000)
 
 class TestFullWalkthrough:
 
-    def test_full_walkthrough(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_full_walkthrough(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.store is not None and Context.panel is not None
 
@@ -104,9 +75,10 @@ class TestFullWalkthrough:
         assert totals["actual_cartography_credits"] == 600_000
         assert totals["actual_exobiology_credits"] == 5_000_000
 
-    def test_honk_only_records_heuristic(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("honk_only", 0.02)
+    def test_honk_only_records_heuristic(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("honk_only", 0.02)
 
         assert Context.store is not None and Context.panel is not None
         cmdr_id = Context.store.get_or_create_cmdr("Testy")
