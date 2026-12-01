@@ -79,8 +79,8 @@ LABEL_COLOR:str = "#ffffff"
 # Odyssey exobiology variant color names
 CODEX_TAG_COLORS:dict[str, str] = {
     "Amethyst": "#b67fed", "Aquamarine": "#7fffd4", "Blue": "#658cff", "Cobalt": "#3354a7",
-    "Cyan": "#00e5e5ce", "Emerald": "#2ecc71", "Gold": "#ffd900da", "Green": "#14ac14",
-    "Grey": "#aaaaaa", "Indigo": "#793cf4", "Lime": "#7faf00", "Magenta": "#ff33ff",
+    "Cyan": "#00e5e5ce", "Emerald": "#2ecc71", "Gold": "#ffd900da", "Green": "#14ac14d1",
+    "Grey": "#aaaaaa", "Indigo": "#793cf4", "Lime": "#80af00", "Magenta": "#ff33ff",
     "Maroon": "#aa3344", "Mauve": "#be53be", "Mulberry": "#B93175", "Ocher": "#cfa528",
     "Orange": "#ff8822", "Peach": "#ffaa88", "Red": "#ee3333", "Rose": "#ff7799", "Sage": "#889977",
     "Teal": "#0C9D87", "Turquoise": "#33cccc", "White": "#eeeeee", "Yellow": "#eedd22",
