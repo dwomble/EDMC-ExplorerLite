@@ -1,17 +1,13 @@
 # EDMC-ExplorerLite Changelog
 
-## v2.1.0 2026-12-11
+## v3.0.0 2026-11-??
 
 ### New Features
 
-* Prediction filtering based on galactic region using data from [Canonn Bioforge](https://bioforge.canonn.tech/). (Thanks [dmarcuse](https://github.com/dmarcuse))
-* Configurable probability filtering. If enabled it will filter out some less-likely predictions based on your preference setting and a combination of their value and their probability.
-* Plugin reordering from `th` library
-* Option to auto-install pre-releases
-
-### Changes
-
-* Improved notifications colours for dark mode
+* Added plugin reordering from `th` library
+* Added option to auto-install pre-releases
+* Added prediction filtering based on galactic region using data from [Canonn Bioforge](https://bioforge.canonn.tech/). (Thanks [dmarcuse](https://github.com/dmarcuse))
+* Added configurable prediction filtering based on probability. It will filter out some predictions based on your preference setting, their value, and their probability.
 
 ## v2.0.1 2026-10-19
 
