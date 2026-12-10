@@ -11,6 +11,7 @@ threading.get_native_id = lambda: 0
 
 import atexit
 import json
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -19,6 +20,7 @@ from datetime import datetime, timezone, timedelta, UTC
 from time import sleep, monotonic
 import logging
 import tkinter as tk
+import _tkinter
 import threading
 from typing import Any, Literal
 from types import SimpleNamespace
@@ -66,12 +68,16 @@ STARTUP_ATTRS:dict = {
 
 
 def reset_plugin_modules() -> None:
-    """Clear plugin modules so each test can import a fresh plugin runtime."""
-    from explorer.context import Context
-    Context.reset()
-    for module_name in list(sys.modules):
-        if module_name == 'load':
-            sys.modules.pop(module_name, None)
+    """Clear every module loaded from the plugin's own files so each test imports a fresh plugin."""
+    root:str = str(test_dir.parent) + os.sep
+    stale:list = []
+    for name, mod in list(sys.modules.items()):
+        paths:list = [getattr(mod, '__file__', None), *(getattr(mod, '__path__', None) or [])]
+        rels:list = [p[len(root):] for p in paths if isinstance(p, str) and p.startswith(root)]
+        if any(r.split(os.sep)[0] != 'tests' and not r.startswith('.') for r in rels): stale.append(name)
+
+    # Pop after scanning: a namespace package's __path__ looks up its parent in sys.modules
+    for name in stale: sys.modules.pop(name, None)
 
 
 class TestHarness:
@@ -79,6 +85,14 @@ class TestHarness:
     # Prevent pytest from trying to collect this helper class as a test class
     __test__ = False
     _instance = None
+
+    # A tk.Canvas widget (e.g. utils.th.ScrollableFrame) hangs on .update() if it's created in
+    # any tk.Tk() root other than the FIRST one this process ever made. One root, kept alive for the
+    # whole process fixes this.
+    _shared_root:tk.Tk|None = None
+
+    # Lookup pools seen so far; resets unload their modules, so they're kept here until stop_lookups()
+    _lookup_pools:list = []
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -123,12 +137,24 @@ class TestHarness:
             self._original_threading_excepthook = threading.excepthook
         threading.excepthook = self._capture_thread_exception
 
-        # Create Tk root for headless mode
+        # Create Tk root for headless mode -- reuse the one shared root for the whole process
         try:
             if not hasattr(self, '_initialized'):
-                self.root:tk.Tk = tk.Tk()
+                if TestHarness._shared_root is None:
+                    # Tk() can transiently fail to locate tk.tcl (seen with MSIX-packaged Pythons)
+                    for attempt in range(3):
+                        try:
+                            TestHarness._shared_root = tk.Tk()
+                            break
+                        except tk.TclError as e:
+                            logging.warning(f"Failed to create Tk root (attempt {attempt + 1}/3): {e}")
+                            sleep(0.2)
+                    else:
+                        raise RuntimeError("Failed to create Tk root after 3 attempts")
+                    TestHarness._shared_root.withdraw()
+                    atexit.register(TestHarness._destroy_shared_root)
+                self.root:tk.Tk = TestHarness._shared_root
                 self.parent:tk.Frame = tk.Frame(self.root)
-                self.root.withdraw()
         except Exception as e:
             logging.error(f"Failed to create Tk root: {e}")
 
@@ -149,8 +175,24 @@ class TestHarness:
         self._initialized = True
 
     @classmethod
+    def _collect_pools(cls) -> None:
+        """ Remember the lookup pool of every autocompleter module currently loaded. """
+        for name, mod in list(sys.modules.items()):
+            if not name.endswith('.autocompleter'): continue
+
+            pool = getattr(getattr(mod, 'Autocompleter', None), '_LOOKUP_EXECUTOR', None)
+            if pool is not None and pool not in cls._lookup_pools: cls._lookup_pools.append(pool)
+
+    @classmethod
+    def stop_lookups(cls) -> None:
+        """ Cancel queued autocompleter lookups so the pools' workers can't hold up interpreter exit. """
+        cls._collect_pools()
+        for pool in cls._lookup_pools: pool.shutdown(wait=False, cancel_futures=True)
+
+    @classmethod
     def reset_instance(cls) -> None:
         """Dispose the singleton harness instance so the next test starts clean."""
+        cls._collect_pools()
         if cls._instance is None:
             return
 
@@ -170,16 +212,28 @@ class TestHarness:
                 pass
             del instance.clipboard
 
+        # Clear the shared root's children, not the root; windows opened on it otherwise pile up
         if hasattr(instance, 'root'):
-            try:
-                instance.root.destroy()
-            except Exception:
-                pass
+            for widget in instance.root.winfo_children():
+                try:
+                    widget.destroy()
+                except Exception:
+                    pass
 
         if hasattr(instance, '_original_threading_excepthook'):
             threading.excepthook = instance._original_threading_excepthook
 
         cls._instance = None
+
+    @classmethod
+    def _destroy_shared_root(cls) -> None:
+        """ Process-exit cleanup for the one Tk root shared across the whole test run. """
+        if cls._shared_root is not None:
+            try:
+                cls._shared_root.destroy()
+            except Exception:
+                pass
+            cls._shared_root = None
 
     def set_requests_mode(self, live_requests:bool) -> None:
         """ Set whether the harness should use live HTTPS requests or mocked responses. """
@@ -324,14 +378,14 @@ class TestHarness:
                             event[k1] = v1
                             if isinstance(v1, str) and v1.startswith("delta:"):
                                 delta_seconds = int(v1.split(":")[1])
-                                event[k1] = (datetime.now(timezone.utc) + timedelta(seconds=delta_seconds)).isoformat()
+                                event[k1] = (datetime.now(timezone.utc) + timedelta(seconds=delta_seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
                             if isinstance(v1, str) and v1.startswith("now:"):
-                                event[k1] = datetime.now(timezone.utc).isoformat()
+                                event[k1] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                             if isinstance(v1, str) and '{' in v1 and '}' in v1:
                                 try:
                                     event[k1] = eval("f'" + v1 + "'")
                                 except Exception as e:
-                                    logging.warning(f"Warning: Could not evaluate f-string {v1}: {e}")
+                                    logging.warning(f"Warning: Could not evaluate f-string {v1}: {e} {line}")
                             if isinstance(event[k1], str) and event[k1].isnumeric():
                                 event[k1] = int(event[k1])
                         lines.append(event)
@@ -361,7 +415,7 @@ class TestHarness:
 
         # Add a timestamp if not provided.
         if 'timestamp' not in event:
-            event['timestamp'] = datetime.now(timezone.utc).isoformat()
+            event['timestamp'] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         # Do the opposite of what EDMC does with a startup event. i.e. update monitor fron the faux event rather than create a faux event from the monitor state.
         if event['event'] == 'Startup':
@@ -395,6 +449,26 @@ class TestHarness:
             self.fire_event(event, state=state)
             state = {}  # Clear state after the first event
             sleep(delay)
+
+    def wait_for_thread(self, thread:threading.Thread, timeout_s:float = 30) -> bool:
+        """ Run Tk's main loop until the thread ends so its widget calls get serviced. False on timeout. """
+        if not thread.is_alive(): return True
+
+        scheduler:HarnessTkScheduler|None = getattr(self, '_tk_scheduler', None)
+        real_after:Callable = (scheduler._orig_after if scheduler else None) or tk.Misc.after
+        deadline:float = monotonic() + timeout_s
+
+        def check() -> None:
+            if scheduler: scheduler.drain_due_callbacks()
+            if thread.is_alive() and monotonic() < deadline:
+                real_after(self.root, 10, check)
+                return
+
+            self.root.quit()
+
+        real_after(self.root, 10, check)
+        self.root.mainloop()
+        return not thread.is_alive()
 
     def register_dashboard_handler(self, handler: Callable, commander:str|None = None, is_beta:bool|None = None) -> None:
         """ Register a dashboard event handler (simulates dashboard_entry callback). """
@@ -506,11 +580,13 @@ class TestHarness:
 
             try:
                 self.root.update_idletasks()
-                self.root.update()
+                # Bounded, not update(): macOS Tk can livelock after a worker-thread error path in a reused process
+                for _ in range(1000):
+                    if not self.root.tk.dooneevent(_tkinter.DONT_WAIT): break
             except tk.TclError:
                 return
 
-            pending = self._tk_scheduler.pending_count(timeout_s) if hasattr(self, '_tk_scheduler') else 0
+            pending =self._tk_scheduler.pending_count(timeout_s) if hasattr(self, '_tk_scheduler') else 0
             if pending == 0 and callbacks_ran == 0:
                 return
             if monotonic() >= end_time:

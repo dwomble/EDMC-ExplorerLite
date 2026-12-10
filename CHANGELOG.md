@@ -1,5 +1,14 @@
 # EDMC-ExplorerLite Changelog
 
+## v3.0.0 2026-11-??
+
+### New Features
+
+* Added plugin reordering from `th` library
+* Added option to auto-install pre-releases
+* Added prediction filtering based on galactic region using data from [Canonn Bioforge](https://bioforge.canonn.tech/). (Thanks [dmarcuse](https://github.com/dmarcuse))
+* Added configurable prediction filtering based on probability. It will filter out some predictions based on your preference setting, their value, and their probability.
+
 ## v2.0.1 2026-10-19
 
 ### Bug Fixes
@@ -36,7 +45,7 @@
 
 ### New Features
 
-* Radar overlay uses a proper circle which looks so so much better (thanks to SweetJonnySauce)
+* Radar overlay uses a proper circle which looks so so much better (thanks to [SweetJonnySauce](https://github.com/SweetJonnySauce))
 * Added notices feature from PluginLib
 
 ### Changes

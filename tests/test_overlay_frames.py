@@ -4,16 +4,14 @@ Unit tests for the overlay radar (explorer/ui/overlay_frames.py).
 Run with:
     .venv/bin/python -m pytest tests/test_overlay_frames.py -v --tb=short
 
-`harness` (session-scoped, one shared Tk root) comes from conftest.py. Overlay backend mode
-is switched per-test via TestHarness.set_overlay_mode() (a runtime call, not the constructor
-kwarg) since the harness is already constructed by the time any test runs.
+`base_harness` comes from conftest.py; a test's overlay marker picks the overlay backend mocks.
 """
 import math
 import time
 import pytest
 from typing import Generator
 
-from harness import TestHarness, reset_plugin_modules
+from harness import TestHarness
 
 from explorer.db.store import ExplorerStore
 from explorer.utils.overlay import Overlay
@@ -28,13 +26,6 @@ import explorer.ui.overlay_frames as overlay_frames
 from explorer.ui.overlay_frames import _sweep_points, SWEEP_PERIOD_S
 
 OUTER:int = RING_DISTANCES_M[-1] # the outermost distance ring, in meters
-
-@pytest.fixture
-def overlay_mode(request, harness:TestHarness) -> Generator[None, None, None]:
-    marker = request.node.get_closest_marker('overlay')
-    harness.set_overlay_mode(marker.args[0] if marker else 'All')
-    yield
-    harness.set_overlay_mode('All')
 
 @pytest.fixture
 def store(tmp_path) -> Generator[ExplorerStore, None, None]:
@@ -138,7 +129,7 @@ class TestRadarSampleCircles:
         return radar.overlay._overlay.shapes
 
     @pytest.mark.overlay('Modern')
-    def test_circles_replace_central_ring(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_circles_replace_central_ring(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=1)
         state.sample_positions["Bacterium"].append((10.0002, 20.0, "Lime", True))
 
@@ -153,7 +144,7 @@ class TestRadarSampleCircles:
         assert tag["color"] == f"#{CIRCLE_BORDER_ALPHA:02x}{CODEX_TAG_COLORS['Lime'][1:]}" # waypoints stay lighter
 
     @pytest.mark.overlay('Modern')
-    def test_radius_is_to_scale(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_radius_is_to_scale(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=0)
         state.current_genus = "Bacterium"
         state.sample_positions["Bacterium"] = [(10.0, 20.0, None, False), (10.045, 20.0, None, False)] # at the player, then ~390m away
@@ -165,7 +156,7 @@ class TestRadarSampleCircles:
         assert shapes[f"{FRAME_PREFIX}circle-Bacterium-1"][2]["radius"] == expected
 
     @pytest.mark.overlay('Modern')
-    def test_circle_touches_centre_at_min_dist(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_circle_touches_centre_at_min_dist(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=0)
         state.current_genus = "Bacterium"
         state.sample_positions["Bacterium"] = [(10.0577, 20.0, None, False)] # ~500m north
@@ -175,7 +166,7 @@ class TestRadarSampleCircles:
         assert math.hypot(x + 3 - CENTER_X, y + 3 - CENTER_Y) == pytest.approx(shapes[f"{FRAME_PREFIX}circle-Bacterium-0"][2]["radius"], abs=3)
 
     @pytest.mark.overlay('Modern')
-    def test_out_of_range_sample_has_no_circle(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_out_of_range_sample_has_no_circle(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=0)
         state.current_genus = "Bacterium"
         state.sample_positions["Bacterium"] = [(10.4, 20.0, None, False)] # ~3.5km, past the outer ring
@@ -186,7 +177,7 @@ class TestRadarSampleCircles:
         assert f"{FRAME_PREFIX}sample-Bacterium-0" in shapes
 
     @pytest.mark.overlay('Modern')
-    def test_waypoint_opacity_never_strengthens(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_waypoint_opacity_never_strengthens(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=0)
         state.sample_positions["Bacterium"] = [(10.0003, 20.0, "Lime", True)]
 
@@ -197,7 +188,7 @@ class TestRadarSampleCircles:
         assert before == after == f"#{CIRCLE_FILL_ALPHA:02x}{CODEX_TAG_COLORS['Lime'][1:]}"
 
     @pytest.mark.overlay('Modern')
-    def test_edge_circle_stays_in_bounds(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_edge_circle_stays_in_bounds(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, samples=0)
         state.current_genus = "Bacterium"
         state.sample_positions["Bacterium"] = [(10.2423, 20.0, None, False)] # ~2.1km north, just inside the outer ring
@@ -210,7 +201,7 @@ class TestRadarSampleCircles:
         assert 0 < c["radius"] < 20 # shrunk from its true ~33px
 
     @pytest.mark.overlay('Modern')
-    def test_other_genus_samples_get_no_circle(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_other_genus_samples_get_no_circle(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, genus="Bacterium", samples=1)
         assert state.cmdr_id is not None and state.system_id is not None and state.body_id is not None
         body_pk:int = store.get_or_create_body(state.cmdr_id, state.system_id, state.body_id, state.body_name)
@@ -224,7 +215,7 @@ class TestRadarSampleCircles:
         assert f"{FRAME_PREFIX}sample-Fungoida-0" in shapes
 
     @pytest.mark.overlay('Modern')
-    def test_other_genus_waypoints_get_their_own_circle(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_other_genus_waypoints_get_their_own_circle(self, base_harness, store:ExplorerStore) -> None:
         state = _landed_state(store, genus="Bacterium", samples=1)
         assert state.cmdr_id is not None and state.system_id is not None and state.body_id is not None
         body_pk:int = store.get_or_create_body(state.cmdr_id, state.system_id, state.body_id, state.body_name)
@@ -240,18 +231,18 @@ class TestRadarSampleCircles:
         assert kwargs["fill"] == f"#{CIRCLE_FILL_ALPHA:02x}{CODEX_TAG_COLORS['Lime'][1:]}"
 
     @pytest.mark.overlay('Modern')
-    def test_pref_off_keeps_central_ring(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_OVERLAY_RADAR_CIRCLES, False)
+    def test_pref_off_keeps_central_ring(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_OVERLAY_RADAR_CIRCLES, False)
         try:
             shapes = self._render(store, _landed_state(store, samples=1))
         finally:
-            harness.config.set(CFG_OVERLAY_RADAR_CIRCLES, True)
+            base_harness.config.set(CFG_OVERLAY_RADAR_CIRCLES, True)
 
         assert f"{FRAME_PREFIX}ring-active-Bacterium" in shapes
         assert f"{FRAME_PREFIX}circle-Bacterium-0" not in shapes
 
     @pytest.mark.overlay('Modern')
-    def test_no_circle_support_keeps_glyph_ring(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_no_circle_support_keeps_glyph_ring(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         radar.render(store, _landed_state(store, samples=1))
 
@@ -261,19 +252,19 @@ class TestRadarSampleCircles:
 class TestRadarOverlayNoOverlay:
 
     @pytest.mark.overlay('None')
-    def test_render_is_a_safe_noop_without_overlay(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_safe_noop_without_overlay(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         radar.render(store, _landed_state(store)) # must not raise
 
     @pytest.mark.overlay('None')
-    def test_render_is_a_noop_with_no_context_at_all(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_with_no_context_at_all(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         radar.render(store, ExplorerState()) # no cmdr/system/body/lat-long -- must not raise
 
 class TestRadarOverlayModern:
 
     @pytest.mark.overlay('Modern')
-    def test_render_draws_rings_player_and_samples(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_draws_rings_player_and_samples(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         state = _landed_state(store, samples=2)
         radar.render(store, state)
@@ -287,7 +278,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}sample-Bacterium-1" in shapes
 
     @pytest.mark.overlay('Modern')
-    def test_pin_bounds_stay_fixed(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_pin_bounds_stay_fixed(self, base_harness, store:ExplorerStore) -> None:
         """ The pin markers stay at a fixed position regardless of sample count. """
         r:int = DEFAULT_OVERLAY_RADAR_SIZE
 
@@ -306,7 +297,7 @@ class TestRadarOverlayModern:
         assert se_first == se_second == (CENTER_X + r, CENTER_Y + r)
 
     @pytest.mark.overlay('Modern')
-    def test_ring_is_drawn_as_multiple_small_dot_glyphs(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_ring_is_drawn_as_multiple_small_dot_glyphs(self, base_harness, store:ExplorerStore) -> None:
         """ Fallback path (Overlay.supports_circle is False, the mock's default): each dot is
         its own small text-glyph message -- not one big connected polyline (see
         RING_DOT_MIN/_ring_dot_count's module docstring for why). A vect shape is outline-only,
@@ -324,7 +315,7 @@ class TestRadarOverlayModern:
         assert kwargs["size"] == DOT_GLYPH_SIZE
 
     @pytest.mark.overlay('Modern')
-    def test_ring_draws_as_one_native_circle_when_the_backend_supports_it(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_ring_draws_as_one_native_circle_when_the_backend_supports_it(self, base_harness, store:ExplorerStore) -> None:
         """ Pre-release EDMCModernOverlay send_shape("circle", ...) support, detected via
         Overlay.supports_circle -- one real circle, not the multi-dot fallback above. """
 
@@ -342,7 +333,7 @@ class TestRadarOverlayModern:
         assert kwargs["color"] == RING_COLOR
 
     @pytest.mark.overlay('Modern')
-    def test_player_draws_as_a_filled_native_circle_when_the_backend_supports_it(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_player_draws_as_a_filled_native_circle_when_the_backend_supports_it(self, base_harness, store:ExplorerStore) -> None:
 
         radar = RadarOverlay(Overlay())
         radar.overlay.supports_circle = True
@@ -356,7 +347,7 @@ class TestRadarOverlayModern:
         assert kwargs["x"] == CENTER_X and kwargs["y"] == CENTER_Y
 
     @pytest.mark.overlay('Modern')
-    def test_codex_tagged_sample_is_a_triangle_in_its_variant_color(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_codex_tagged_sample_is_a_triangle_in_its_variant_color(self, base_harness, store:ExplorerStore) -> None:
         """
         A CodexEntry waypoint tag used to look identical to a real sample -- both drawn as the
         same filled square in SAMPLE_COLOR. A tag now draws as a hollow TRIANGLE in the game's
@@ -382,7 +373,7 @@ class TestRadarOverlayModern:
         assert len(tagged_msg["vector"]) == 4 # 3 triangle vertices + closing point back to the first
 
     @pytest.mark.overlay('Modern')
-    def test_render_rotates_sample_positions_to_current_heading(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_rotates_sample_positions_to_current_heading(self, base_harness, store:ExplorerStore) -> None:
         """
         Heading-up: the player's facing direction always maps to screen "up". A sample due north
         of the player should appear straight above center while facing north (heading 0), but
@@ -410,7 +401,7 @@ class TestRadarOverlayModern:
         assert round(cy) == CENTER_Y
 
     @pytest.mark.overlay('Modern')
-    def test_render_draws_samples_for_every_in_progress_genus_but_only_one_ring(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_draws_samples_for_every_in_progress_genus_but_only_one_ring(self, base_harness, store:ExplorerStore) -> None:
         """
         Regression: render() used to pick a single "active genus" (the first not-yet-completed
         row in DB insertion order) and only ever drew that one's ring/samples -- so a second
@@ -437,7 +428,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}sample-Fonticulua-0" in shapes # samples still show for both
 
     @pytest.mark.overlay('Modern')
-    def test_render_shows_nothing_for_a_tagged_but_unstarted_genus(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_shows_nothing_for_a_tagged_but_unstarted_genus(self, base_harness, store:ExplorerStore) -> None:
         """
         A genus merely confirmed (SAASignalsFound) but with no sample taken yet this visit has no
         known bearing -- only a distance -- so it draws nothing at all (no ring, no label): an
@@ -460,7 +451,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}sample-Fonticulua-0" not in shapes # nothing taken yet -- nothing to draw
 
     @pytest.mark.overlay('Modern')
-    def test_tagged_genus_ring_and_label_still_work_if_re_enabled(self, overlay_mode, store:ExplorerStore, monkeypatch) -> None:
+    def test_tagged_genus_ring_and_label_still_work_if_re_enabled(self, base_harness, store:ExplorerStore, monkeypatch) -> None:
         """
         SHOW_TAGGED_GENUS is off by default (see its docstring), but the code path is kept, not
         deleted, in case this presentation is wanted again -- verify it still actually works.
@@ -481,7 +472,7 @@ class TestRadarOverlayModern:
         assert messages[f"{FRAME_PREFIX}label-Fonticulua"][1] == "FON"
 
     @pytest.mark.overlay('Modern')
-    def test_render_clamps_out_of_range_sample_just_past_the_ring_edge_and_hollows_it(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_clamps_out_of_range_sample_just_past_the_ring_edge_and_hollows_it(self, base_harness, store:ExplorerStore) -> None:
         """
         Regression: a sample position outside the display range used to keep drifting further
         from center in screen-space as the player walked away, well past the radar's own edge.
@@ -507,7 +498,7 @@ class TestRadarOverlayModern:
         assert math.hypot(cx - CENTER_X, cy - CENTER_Y) == pytest.approx(expected_r, abs=1) # positions are rounded to whole pixels
 
     @pytest.mark.overlay('Modern')
-    def test_render_draws_no_active_ring_before_any_sample_is_taken(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_draws_no_active_ring_before_any_sample_is_taken(self, base_harness, store:ExplorerStore) -> None:
         """
         A confirmed genus with zero samples taken this visit has no known bearing yet -- only
         the base distance-scale rings show, not a species-specific ring, until sampling begins.
@@ -522,7 +513,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" in messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_draws_rings_while_flying_over_surface_not_landed(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_draws_rings_while_flying_over_surface_not_landed(self, base_harness, store:ExplorerStore) -> None:
         """
         Regression test: the radar used to require landed AND on_foot, so it stayed dark from
         SupercruiseExit all the way down to actually stepping outside -- useless for the part of
@@ -542,7 +533,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" in messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_draws_base_rings_from_predicted_genus_before_confirmation(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_draws_base_rings_from_predicted_genus_before_confirmation(self, base_harness, store:ExplorerStore) -> None:
         """ Before SAASignalsFound even happens -- a pre-DSS genus prediction (from Scan alone)
         is the fallback when there's no confirmed genus yet, but with no sample taken it's the
         same as any other unstarted genus: only the base distance-scale rings show. """
@@ -559,14 +550,14 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}ring-active-Bacterium-0" not in messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_is_a_noop_when_no_genus_known_at_all(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_when_no_genus_known_at_all(self, base_harness, store:ExplorerStore) -> None:
         """ Flying over a body with no confirmed or predicted genus -- nothing useful to show yet. """
         radar = RadarOverlay(Overlay())
         radar.render(store, _flying_state(store))
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_hides_once_every_genus_is_fully_sampled(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_hides_once_every_genus_is_fully_sampled(self, base_harness, store:ExplorerStore) -> None:
         """
         Regression: falling back to a pre-DSS genus prediction whenever there were no *active*
         genera (rather than no genera confirmed AT ALL) meant a body with every genus already
@@ -584,7 +575,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_is_a_noop_without_lat_long(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_without_lat_long(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         state = _landed_state(store)
         state.has_lat_long = False
@@ -592,7 +583,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_is_a_noop_while_docked(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_while_docked(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         state = _landed_state(store)
         state.docked = True
@@ -600,7 +591,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_is_a_noop_on_foot_in_a_station(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_on_foot_in_a_station(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         state = _landed_state(store)
         state.on_foot_in_station = True
@@ -608,7 +599,7 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_is_a_noop_while_a_ui_panel_has_focus(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_render_is_a_noop_while_a_ui_panel_has_focus(self, base_harness, store:ExplorerStore) -> None:
         """ e.g. galaxy map / system map open in the ship -- GuiFocus != 0. """
         from edmc_data import GuiFocusGalaxyMap # type: ignore
         radar = RadarOverlay(Overlay())
@@ -618,8 +609,8 @@ class TestRadarOverlayModern:
         assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
 
     @pytest.mark.overlay('Modern')
-    def test_render_respects_configured_radar_size(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_OVERLAY_RADAR_SIZE, 300)
+    def test_render_respects_configured_radar_size(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_OVERLAY_RADAR_SIZE, 300)
         try:
             radar = RadarOverlay(Overlay())
             state = _landed_state(store, samples=0)
@@ -631,27 +622,27 @@ class TestRadarOverlayModern:
             # radius -- the remaining margin is reserved for out-of-range dots (see module docstring)
             assert x - DOT_GLYPH_OFFSET_X - CENTER_X == pytest.approx(300 * RING_AREA_FRAC, abs=1)
         finally:
-            harness.config.set(CFG_OVERLAY_RADAR_SIZE, 150)
+            base_harness.config.set(CFG_OVERLAY_RADAR_SIZE, 150)
 
     @pytest.mark.overlay('Modern')
-    def test_render_respects_radar_disabled_config(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_OVERLAY_RADAR_ENABLED, False)
+    def test_render_respects_radar_disabled_config(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_OVERLAY_RADAR_ENABLED, False)
         try:
             radar = RadarOverlay(Overlay())
             radar.render(store, _landed_state(store))
             assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
         finally:
-            harness.config.set(CFG_OVERLAY_RADAR_ENABLED, True)
+            base_harness.config.set(CFG_OVERLAY_RADAR_ENABLED, True)
 
     @pytest.mark.overlay('Modern')
-    def test_render_respects_panel_hidden_via_show_hide_toggle(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_PANEL_ENABLED, False)
+    def test_render_respects_panel_hidden_via_show_hide_toggle(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_PANEL_ENABLED, False)
         try:
             radar = RadarOverlay(Overlay())
             radar.render(store, _landed_state(store))
             assert f"{FRAME_PREFIX}player" not in radar.overlay._overlay.messages
         finally:
-            harness.config.set(CFG_PANEL_ENABLED, True)
+            base_harness.config.set(CFG_PANEL_ENABLED, True)
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
@@ -663,15 +654,15 @@ class TestRadarSweep:
         assert _sweep_points(100, SWEEP_PERIOD_S / 4)[1] == {"x": CENTER_X + 100, "y": CENTER_Y}
 
     @pytest.mark.overlay('Modern')
-    def test_sweep_off_by_default(self, overlay_mode, store:ExplorerStore) -> None:
+    def test_sweep_off_by_default(self, base_harness, store:ExplorerStore) -> None:
         radar = RadarOverlay(Overlay())
         radar.render(store, _landed_state(store))
 
         assert radar._thread is None
 
     @pytest.mark.overlay('Modern')
-    def test_sweep_thread_draws_line(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_OVERLAY_RADAR_SWEEP, True)
+    def test_sweep_thread_draws_line(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_OVERLAY_RADAR_SWEEP, True)
         radar = RadarOverlay(Overlay())
         try:
             radar.render(store, _landed_state(store))
@@ -679,23 +670,23 @@ class TestRadarSweep:
             while f"{FRAME_PREFIX}sweep" not in radar.overlay._overlay.shapes and time.monotonic() < deadline: time.sleep(0.02)
             sent:dict = radar.overlay._overlay.shapes[f"{FRAME_PREFIX}sweep"][0]
         finally:
-            harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
+            base_harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
             radar.stop()
 
         assert sent["shape"] == "vect" and len(sent["vector"]) == 2
         assert radar._thread is not None and not radar._thread.is_alive()
 
     @pytest.mark.overlay('Modern')
-    def test_sweep_stops_when_disabled(self, overlay_mode, harness:TestHarness, store:ExplorerStore) -> None:
-        harness.config.set(CFG_OVERLAY_RADAR_SWEEP, True)
+    def test_sweep_stops_when_disabled(self, base_harness:TestHarness, store:ExplorerStore) -> None:
+        base_harness.config.set(CFG_OVERLAY_RADAR_SWEEP, True)
         radar = RadarOverlay(Overlay())
         try:
             radar.render(store, _landed_state(store))
             assert radar._seen > 0.0
-            harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
+            base_harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
             radar.render(store, _landed_state(store))
         finally:
-            harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
+            base_harness.config.set(CFG_OVERLAY_RADAR_SWEEP, False)
             radar.stop()
 
         assert radar._seen == 0.0

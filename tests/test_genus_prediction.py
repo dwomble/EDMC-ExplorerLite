@@ -1,13 +1,17 @@
 """
-Unit tests for the pre-DSS genus predictor (explorer/valuation/genus_prediction.py). Pure
-function, no DB/journal/Tk involved -- doesn't need the harness.
+Unit tests for the pre-DSS genus predictor (explorer/valuation/genus_prediction.py) and the exobiology filter.
 
 Run with:
     .venv/bin/python -m pytest tests/test_genus_prediction.py -v --tb=short
 """
 import pytest
 
-from explorer.valuation.genus_prediction import predict_genera, predict_species
+from explorer.constants import CFG_EXOBIO_FILTER, DEFAULT_EXOBIO_FILTER
+from explorer.db.store import ExplorerStore
+from explorer.journal import handlers_bodies
+from explorer.journal.handlers_bodies import BIO_SIGNAL_TYPE
+from explorer.state import ExplorerState
+from explorer.valuation.genus_prediction import predict_genera, predict_species, presence
 
 def _entry(planet_class:str, atmosphere:str, volcanism:str, temp_k:float, gravity_g:float) -> dict:
     return {
@@ -64,6 +68,29 @@ class TestPredictGenera:
         scores = [score for _, score in results]
         assert scores == sorted(scores, reverse=True)
 
+    def test_region_requirement_ignored_when_region_unset(self) -> None:
+        # Amphora Plants have a region requirement, so check that we still
+        # predict them when region is unknown
+        entry = _entry("Metal rich body", "None", "metallic", 1500.0, 1.0)
+        results = dict(predict_genera(entry, "A", None, 1))
+        assert "Amphora Plant" in results
+
+
+    def test_region_requirement_excludes_mismatch(self) -> None:
+        # Amphora Plants have a region requirement, so check that they're
+        # excluded when region is known and doesn't match
+        entry = _entry("Metal rich body", "None", "metallic", 1500.0, 1.0)
+        results_outside_region = dict(predict_genera(entry, "A", "Galactic Centre", 1))
+        assert "Amphora Plant" not in results_outside_region
+
+    def test_region_requirement_includes_match(self) -> None:
+        # Amphora Plants have a region requirement, so check that they're
+        # predicted in a matching region
+        entry = _entry("Metal rich body", "None", "metallic", 1500.0, 1.0)
+        results_in_region = dict(predict_genera(entry, "A", "Norma Expanse", 1))
+        assert "Amphora Plant" in results_in_region
+
+
 class TestPredictSpecies:
 
     def test_narrows_to_the_matching_species_within_a_genus(self) -> None:
@@ -88,5 +115,64 @@ class TestPredictSpecies:
         scores = [score for _, score in results]
         assert scores == sorted(scores, reverse=True)
 
+    def test_region_requirement_ignored_when_region_unset(self) -> None:
+        # Stratum Frigus has a region requirement, so check that we still
+        # predict it when region is unknown
+        entry = _entry("Rocky body", "CarbonDioxide", "", 200.0, 0.5)
+        results = dict(predict_species("Stratum", entry, "F", None, 1))
+        assert "Stratum Frigus" in results
+        assert results["Stratum Frigus"] > 0
+
+    def test_region_requirement_excludes_mismatch(self) -> None:
+        # Stratum Frigus has a region requirement, so check that it's excluded
+        # when region is known and doesn't match
+        entry = _entry("Rocky body", "CarbonDioxide", "", 200.0, 0.5)
+        results = dict(predict_species("Stratum", entry, "F", "Galactic Centre", 1))
+        assert "Stratum Frigus" not in results
+
+    def test_region_requirement_includes_match(self) -> None:
+        # Stratum Frigus has a region requirement, so check that it's predicted
+        # in a matching region
+        entry = _entry("Rocky body", "CarbonDioxide", "", 200.0, 0.5)
+        results = dict(predict_species("Stratum", entry, "F", "Perseus Arm", 1))
+        assert "Stratum Frigus" in results
+        assert results["Stratum Frigus"] > 0
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
+
+ARGON_BODY:dict = {"event": "Scan", "BodyName": "Argon 1", "BodyID": 3, "Landable": True, "PlanetClass": "Icy body",
+                   "AtmosphereType": "Argon", "Volcanism": "carbon dioxide geysers volcanism", "SurfaceTemperature": 85.86,
+                   "SurfaceGravity": 2.0857, "SurfacePressure": 9780.55}
+CO2_BODY:dict = {"event": "Scan", "BodyName": "CO2 1", "BodyID": 3, "Landable": True, "PlanetClass": "Rocky body",
+                 "AtmosphereType": "CarbonDioxide", "Volcanism": "", "SurfaceTemperature": 162.40,
+                 "SurfaceGravity": 0.889, "SurfacePressure": 1552.76}
+
+class TestExobioFilter:
+
+    def test_presence_ranks_rare_genus_low(self) -> None:
+        odds:dict = presence(ARGON_BODY, ["Bacterium", "Bark Mound", "Electricae", "Fonticulua", "Fumerola"], 2)
+        assert odds["Bark Mound"] < 0.01 < odds["Electricae"] < 0.05 < odds["Fumerola"] < odds["Bacterium"] == 1.0
+
+    @pytest.mark.parametrize("body, level, kept, hidden", [
+        (ARGON_BODY, "None", {"Bacterium", "Fumerola"}, set()),
+        (ARGON_BODY, "Medium", {"Bacterium", "Fumerola"}, {"Bark Mound", "Electricae"}),
+        (CO2_BODY, "High", {"Bacterium", "Tussock"}, {"Stratum", "Osseus"}),
+    ])
+    def test_filter_hides_unlikely_genera(self, tmp_path, body:dict, level:str, kept:set, hidden:set) -> None:
+        store = ExplorerStore(tmp_path / "explorer.sqlite")
+        state = ExplorerState()
+        state.cmdr_id = store.get_or_create_cmdr("Testy")
+        state.system_id = store.get_or_create_system(state.cmdr_id, 1, "Deltius")
+        handlers_bodies.config.set(CFG_EXOBIO_FILTER, level)
+
+        signals:dict = {"BodyID": 3, "BodyName": body["BodyName"], "Signals": [{"Type": BIO_SIGNAL_TYPE, "Count": 2}]}
+        handlers_bodies.on_fss_body_signals(store, state, signals)
+        handlers_bodies.on_scan(store, state, body)
+        handlers_bodies.config.set(CFG_EXOBIO_FILTER, DEFAULT_EXOBIO_FILTER)
+        shown:set = {r["genus"] for r in store.get_genus_predictions(store.get_bodies(state.system_id)[0]["id"])}
+        store.close()
+
+        assert kept <= shown
+        assert not shown & hidden

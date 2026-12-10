@@ -4,18 +4,20 @@ Unit tests for the history popup (explorer/ui/history_view.py) and store.get_his
 Run with:
     .venv/bin/python -m pytest tests/test_history_view.py -v --tb=short
 
-`harness` (session-scoped, one shared Tk root) comes from conftest.py.
+`harness` (a fresh plugin per test) comes from conftest.py.
 """
 import pytest
 from typing import Generator
 
-from harness import TestHarness, reset_plugin_modules
+from harness import TestHarness
 from explorer.db.store import ExplorerStore
-from explorer.state import state as explorer_state
-from explorer.constants import CFG_SCAN_VALUE_THRESHOLD, CFG_HISTORY_UNSOLD_ONLY, CFG_HISTORY_WINDOW_GEOMETRY
 import explorer.db.store as store_module
-import explorer.session_persist as session_persist_module
-from explorer.context import Context
+from explorer.constants import CFG_SCAN_VALUE_THRESHOLD, CFG_HISTORY_UNSOLD_ONLY, CFG_HISTORY_WINDOW_GEOMETRY
+
+@pytest.fixture
+def pre_start():
+    """Low scan value threshold so modest test values clear it."""
+    return lambda request, harness: harness.config.set(CFG_SCAN_VALUE_THRESHOLD, 50000)
 
 @pytest.fixture
 def store(tmp_path) -> Generator[ExplorerStore, None, None]:
@@ -23,34 +25,13 @@ def store(tmp_path) -> Generator[ExplorerStore, None, None]:
     yield s
     s.close()
 
-@pytest.fixture
-def plugin(harness:TestHarness, tmp_path, monkeypatch) -> Generator[TestHarness, None, None]:
-    explorer_state.reset_all()
-
-    monkeypatch.setattr(store_module, "resolve_db_path", lambda: tmp_path / "explorer.sqlite")
-
-    monkeypatch.setattr(session_persist_module, "resolve_session_path", lambda: tmp_path / "session_state.json")
-
-    harness.config.set(CFG_SCAN_VALUE_THRESHOLD, 50000)
-
-    reset_plugin_modules()
-    from load import plugin_start3, plugin_app, plugin_stop, journal_entry
-    plugin_start3(str(harness.plugin_dir))
-    plugin_app(harness.parent)
-
-    harness.journal_handlers.clear()
-    harness.register_journal_handler(journal_entry, "Testy", "Deltius", False)
-
-    yield harness
-
-    plugin_stop()
-    harness.assert_no_unhandled_exceptions()
-
 class TestHistoryTreeQuery:
 
-    def test_history_tree_matches_walkthrough(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_history_tree_matches_walkthrough(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.store is not None and explorer_state.cmdr_id is not None
         tree = Context.store.get_history_tree(explorer_state.cmdr_id)
@@ -208,9 +189,10 @@ class TestUnsoldOnlyAndLimits:
 
 class TestHistoryViewPopup:
 
-    def test_open_populates_tree_and_summary(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_open_populates_tree_and_summary(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.history_view is not None
         Context.history_view.open()
@@ -235,9 +217,10 @@ class TestHistoryViewPopup:
 
         Context.history_view._on_close()
 
-    def test_unsold_only_defaults_to_checked_and_hides_a_sold_system(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02) # this fixture's system ends up fully sold
+    def test_unsold_only_defaults_to_checked_and_hides_a_sold_system(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02) # this fixture's system ends up fully sold
 
         assert Context.history_view is not None
         Context.history_view.open()
@@ -249,10 +232,11 @@ class TestHistoryViewPopup:
 
         Context.history_view._on_close()
 
-    def test_toggling_unsold_only_persists_and_refreshes(self, plugin:TestHarness) -> None:
+    def test_toggling_unsold_only_persists_and_refreshes(self, harness:TestHarness) -> None:
+        from explorer.context import Context
 
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.history_view is not None
         Context.history_view.open()
@@ -261,14 +245,15 @@ class TestHistoryViewPopup:
         Context.history_view.unsold_only_var.set(False)
         Context.history_view._on_filter_changed()
 
-        assert plugin.config.get_bool(CFG_HISTORY_UNSOLD_ONLY, default=True) is False
+        assert harness.config.get_bool(CFG_HISTORY_UNSOLD_ONLY, default=True) is False
         assert len(Context.history_view.tree.get_children()) == 1
 
         Context.history_view._on_close()
 
-    def test_tree_has_a_vertical_scrollbar(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_tree_has_a_vertical_scrollbar(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.history_view is not None
         Context.history_view.open()
@@ -280,11 +265,13 @@ class TestHistoryViewPopup:
 
         Context.history_view._on_close()
 
-    def test_date_column_sorts_without_crashing_on_a_blank_date(self, plugin:TestHarness) -> None:
+    def test_date_column_sorts_without_crashing_on_a_blank_date(self, harness:TestHarness) -> None:
         """ A body with no Scan yet has no date -- the column must still be sortable rather
         than crashing on the blank string (see COLUMNS's sort_by="name" comment). """
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+        from explorer.context import Context
+        from explorer.state import state as explorer_state
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         assert Context.store is not None and explorer_state.cmdr_id is not None and explorer_state.system_id is not None
         Context.store.get_or_create_body(explorer_state.cmdr_id, explorer_state.system_id, 99, "Deltius A 99")
@@ -299,9 +286,10 @@ class TestHistoryViewPopup:
 
         Context.history_view._on_close()
 
-    def test_close_saves_the_windows_current_geometry(self, plugin:TestHarness) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_close_saves_the_windows_current_geometry(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
 
         assert Context.history_view is not None
@@ -310,15 +298,16 @@ class TestHistoryViewPopup:
         current_geometry:str = Context.history_view.window.geometry()
         Context.history_view._on_close()
 
-        assert plugin.config.get_str(CFG_HISTORY_WINDOW_GEOMETRY, default="") == current_geometry
+        assert harness.config.get_str(CFG_HISTORY_WINDOW_GEOMETRY, default="") == current_geometry
 
-    def test_open_restores_a_previously_saved_geometry(self, plugin:TestHarness, monkeypatch) -> None:
-        plugin.load_events("explorer_events.json")
-        plugin.play_sequence("full_walkthrough", 0.02)
+    def test_open_restores_a_previously_saved_geometry(self, harness:TestHarness, monkeypatch) -> None:
+        from explorer.context import Context
+        harness.load_events("explorer_events.json")
+        harness.play_sequence("full_walkthrough", 0.02)
 
         import tkinter as tk
 
-        plugin.config.set(CFG_HISTORY_WINDOW_GEOMETRY, "620x480+15+15")
+        harness.config.set(CFG_HISTORY_WINDOW_GEOMETRY, "620x480+15+15")
         requested:list[str] = []
         original_geometry = tk.Toplevel.geometry
 
@@ -334,11 +323,13 @@ class TestHistoryViewPopup:
         assert "620x480+15+15" in requested
         Context.history_view._on_close()
 
-    def test_refresh_without_open_window_is_a_safe_noop(self, plugin:TestHarness) -> None:
+    def test_refresh_without_open_window_is_a_safe_noop(self, harness:TestHarness) -> None:
+        from explorer.context import Context
         assert Context.history_view is not None
         Context.history_view.refresh() # never opened -- must not raise
 
-    def test_panel_history_button_opens_the_popup(self, plugin:TestHarness) -> None:
+    def test_panel_history_button_opens_the_popup(self, harness:TestHarness) -> None:
+        from explorer.context import Context
         assert Context.panel is not None
         Context.panel._open_history()
 

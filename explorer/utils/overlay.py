@@ -1,15 +1,8 @@
 """
-Generic wrapper around the EDMC overlay ecosystem.
+Generic wrapper around the EDMC overlay.
 
-Handles detection of whichever overlay backend is installed -- the classic `EDMCOverlay`
-plugin, or EDMCModernOverlay (which ships an `edmcoverlay`-compatible shim for the same
-message/shape transport, plus its own `overlay_plugin.overlay_api.define_plugin_group` for
-layout/grouping/backgrounds) -- and exposes a small set of primitives that no-op cleanly
+Handles detection of whichever overlay backend is installed and exposes a small set of primitives that no-op cleanly
 when no overlay is installed or running.
-
-This stays deliberately low-level: no per-frame config table, no plugin-specific frame
-names/colors/positions. A consuming plugin builds that ergonomic layer on top, supplying its
-own frame names and layout on every call.
 """
 import inspect
 import threading
@@ -19,13 +12,7 @@ from .debug import Debug
 
 class Overlay:
     """
-    Thin wrapper around `edmcoverlay.Overlay()` (the shared transport for both the classic
-    EDMCOverlay plugin and EDMCModernOverlay's compatibility shim) plus EDMCModernOverlay's
-    `define_plugin_group` layout API.
-
-    Every method is safe to call regardless of whether an overlay is installed/running --
-    check `.available`/`.is_modern`/`.supports_circle` if you need to know, but there's no
-    need to guard calls.
+    Class to provide a thin wrapper of safe overlay calls.
     """
 
     FAILURE_THRESHOLD:int = 5 # consecutive failures before giving up on this overlay for the rest of the session
@@ -37,12 +24,12 @@ class Overlay:
         self.supports_circle:bool = False # a native "circle" send_shape -- pre-release as of this writing
         self._warned:bool = False
         self._consecutive_failures:int = 0
-        self._lock:threading.Lock = threading.Lock() # a radar sweep thread sends alongside the main thread
+        self._lock:threading.Lock = threading.Lock() # worker threads can send alongside the main thread
 
         self._detect()
 
     def _detect(self) -> None:
-        """ Probe for an installed overlay backend, same pattern as EDMC-PluginLib's load.py:get_overlay(). """
+        """ Probe for an installed overlay backend """
         try:
             from EDMCOverlay import edmcoverlay # type: ignore
         except ImportError:
@@ -67,9 +54,7 @@ class Overlay:
             Debug.logger.warning("Overlay plugin found but failed to initialize", exc_info=e)
 
     def _detect_circle_support(self) -> bool:
-        """ Same process, real imported class -- introspect send_shape's actual signature for
-        the pre-release circle kwargs (radius/thickness) rather than guessing from a version
-        string EDMCModernOverlay doesn't expose to callers anyway. """
+        """ introspect send_shape's signature for circle support """
         try:
             return "radius" in inspect.signature(self._overlay.send_shape).parameters
         except Exception:
@@ -94,8 +79,7 @@ class Overlay:
             self._fail("send_shape", e)
 
     def send_circle(self, id:str, border_color:str, fill_color:str, x:int, y:int, radius:int, thickness:int, ttl:int = 4) -> None:
-        """ A native filled/outlined circle -- check `.supports_circle` before calling; a
-        backend without this (pre-release) support just drops a shape="circle" payload. """
+        """ A native filled/outlined circle """
         if not self.available: return
         try:
             with self._lock:
@@ -107,11 +91,7 @@ class Overlay:
             self._fail("send_circle", e)
 
     def send_vect(self, id:str, vector:list[dict], color:str, ttl:int = 4, fill_color:str = "") -> None:
-        """ Send/update a vector shape (e.g. a polygon or ring) from a list of {'x':.., 'y':..}
-        points. Goes through send_raw(), not send_shape() -- confirmed against both backends'
-        real source (inorton/EDMCOverlay and EDMCModernOverlay's compat shim): send_shape()'s
-        signature is id/shape/color/fill/x/y/w/h/ttl on both, with no `vector` parameter at
-        all; a vect payload's points only ever go in via the raw message dict's "vector" key. """
+        """ Send/update a vector shape (e.g. a polygon or ring) """
         if not self.available: return
         try:
             with self._lock:
@@ -134,12 +114,6 @@ class Overlay:
     def define_group(self, **kwargs) -> bool:
         """
         Register a plugin group with EDMCModernOverlay for layout/grouping/backgrounds
-        (see `overlay_plugin.overlay_api.define_plugin_group` for the accepted kwargs).
-
-        Returns False if unavailable, or if the call fails -- callers should treat that as
-        "fall back to unrouted messages", not an error. A failed call also permanently
-        disables further define_group() attempts for this instance (older EDMCModernOverlay
-        versions may not support every kwarg).
         """
         if not self.is_modern:
             return False
@@ -157,10 +131,7 @@ class Overlay:
         self._consecutive_failures = 0
 
     def _fail(self, op:str, exc:Exception) -> None:
-        """ A single failure doesn't disable the overlay -- e.g. a one-off bad API call during
-        setup (like a define_group() mismatch) shouldn't blackout the rest of the session. Only
-        FAILURE_THRESHOLD consecutive failures does, and even then logs just once, so a
-        genuinely vanished overlay app goes quiet instead of spamming retries/warnings. """
+        """ A single failure doesn't disable the overlay """
         self._consecutive_failures += 1
         if self._consecutive_failures < self.FAILURE_THRESHOLD:
             return
