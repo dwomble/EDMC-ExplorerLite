@@ -179,7 +179,7 @@ class ExplorerPanel:
             return
         notice:str = self.notices.pending_notice
         width:int = min(60, max(len(line) for line in notice.split("\n")))
-        self.notice = th.RichText(self.view.expanded, width=width, markdown=notice, cursor='hand2')
+        self.notice = th.RichText(self.view.expanded, width=width, markdown=notice)
         self.notice.bind("<Button-1>", partial(self.dismiss_notice))
         self.notice.grid(row=1, column=0, sticky=tk.EW)
 
