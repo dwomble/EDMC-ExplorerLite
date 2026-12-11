@@ -128,6 +128,7 @@ class Updater():
 
     def get_release(self) -> bool:
         """ Get info about the latest release from github, version, changelog, and download url """
+        Debug.logger.debug(f"Checking for updates for {self.gh_project}")
         try:
             # /latest never returns a pre-release, so list them all instead
             url:str = self.gh_release_info.removesuffix('/latest') if self.accept_prerelease else self.gh_release_info
@@ -202,6 +203,7 @@ class Updater():
             return
 
         config.set(f"{self.gh_project}_last_update_check", int(time.time()))
+        Debug.logger.debug(f"Starting update check thread for {self.gh_project}")
         thread:Thread = Thread(target=self._check_update, args=[version, extra], name=f"{self.gh_project} update checker")
         thread.start()
 

@@ -39,7 +39,7 @@ def plugin_start3(plugin_dir:str) -> str:
 
     Context.updater = Updater(plugin_dir, GH_OWNER, GH_PROJECT)
     if Context.updater:
-        Context.updater.accept_prerelease = config.get_bool(f"CFG_PRE_RELEASE", False)
+        Context.updater.accept_prerelease = config.get_bool(CFG_PRE_RELEASE, False)
         Context.updater.check_for_update(version, extra=regions.refresh)
     Context.notices = Notices(GH_OWNER, GH_PROJECT)
     if Context.notices:
