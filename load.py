@@ -31,15 +31,19 @@ def plugin_start3(plugin_dir:str) -> str:
     """ Load this plugin into EDMC """
     global VERSION
     version = read_version_file(plugin_dir, "0.0.0")
+    Context.plugin_version = version
     VERSION = str(version)
+    Context.plugin_dir = plugin_dir
 
-    Debug(plugin_dir, config.get_bool(CFG_DEV_MODE, default=False))
+    Debug(Context.plugin_dir, config.get_bool(CFG_DEV_MODE, default=False))
 
     Context.updater = Updater(plugin_dir, GH_OWNER, GH_PROJECT)
-    Context.updater.accept_prerelease = config.get_bool(f"CFG_PRE_RELEASE", False)
-    Context.updater.check_for_update(version, extra=regions.refresh)
+    if Context.updater:
+        Context.updater.accept_prerelease = config.get_bool(f"CFG_PRE_RELEASE", False)
+        Context.updater.check_for_update(version, extra=regions.refresh)
     Context.notices = Notices(GH_OWNER, GH_PROJECT)
-    Context.notices.check_for_notices()
+    if Context.notices:
+        Context.notices.check_for_notices()
     Context.store = ExplorerStore()
     Context.overlay_backend = Overlay()
     Context.radar = RadarOverlay(Context.overlay_backend)
@@ -85,11 +89,15 @@ def _clear_unsold_data(cmdr:str) -> str:
 def plugin_prefs(parent:tk.Widget, cmdr:str, is_beta:bool) -> tk.Widget:
     """ Return a TK Frame for adding to the EDMC settings dialog. """
     overlay_available:bool = Context.overlay_backend is not None and Context.overlay_backend.available
-    return prefs_ui.build_prefs(parent, cmdr, is_beta, overlay_available, VERSION, _clear_unsold_data)
+    return prefs_ui.build_prefs(parent, cmdr, is_beta, overlay_available, str(Context.plugin_version), _clear_unsold_data)
 
 def prefs_changed(cmdr:str, is_beta:bool) -> None:
     """ Save settings. """
     prefs_ui.save_prefs(cmdr, is_beta)
+    if Context.updater and config.get_bool(CFG_PRE_RELEASE, False):
+        Context.updater.accept_prerelease = True
+        version = read_version_file(Context.plugin_dir, "0.0.0")
+        Context.updater.check_for_update(version, interval=0)
 
 def _apply_flags(flags:dict) -> None:
     if "auto_hide" in flags and Context.panel is not None:
