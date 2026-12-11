@@ -15,7 +15,7 @@ from config import config # type: ignore
 
 import explorer.utils.th as th
 from explorer.utils.misc import hfplus, str_truncate
-from explorer.utils.updater import Notices
+from explorer.utils.updater import Notices, Updater
 
 from explorer.db.store import ExplorerStore
 from explorer.state import ExplorerState
@@ -134,11 +134,14 @@ def _body_designator(system_name:str, body_name:str) -> str:
 class ExplorerPanel:
     """ Owns the plugin_app frame and everything in it. Call refresh() after any DB change. """
 
-    def __init__(self, parent:tk.Widget, store:ExplorerStore, state:ExplorerState, notices:Notices|None = None) -> None:
+    def __init__(self, parent:tk.Widget, store:ExplorerStore, state:ExplorerState, notices:Notices|None = None,
+                 updater:Updater|None = None) -> None:
         self.store:ExplorerStore = store
         self.state:ExplorerState = state
         self.notices:Notices|None = notices
         self.notice:th.RichText|None = None
+        self.updater:Updater|None = updater
+        self.update_label:th.Label|None = None
         self.on_history_open:Callable[[], None]|None = None # wired up externally by load.py
 
         self.frame:th.Frame = th.Frame(parent)
@@ -172,6 +175,29 @@ class ExplorerPanel:
 
         self.refresh()
         parent.after(15000, self.show_notice) # give check_for_notices()'s thread time to land
+        parent.after(30000, self.show_update)
+
+    def show_update(self, tries:int = 0) -> None:
+        """ Show that a downloaded update will install on exit """
+        u:Updater|None = self.updater
+        ready:bool = bool(u and u.update_available and u.install_update and u.zip_downloaded)
+
+        # The check and download run in the background, so keep looking for a couple of minutes
+        if not ready and tries < 12: self.frame.after(10000, self.show_update, tries + 1)
+        if not ready or u is None or self.update_label is not None: return
+
+        self.update_label = th.Label(self.view.expanded, text=f"Version {u.update_version} will be installed on exit. Click to cancel.",
+                                     anchor=tk.W, justify=tk.LEFT, cursor="hand2")
+        if u.releasenotes: th.Tooltip(self.update_label, markdown=f"Release notes:\n{u.releasenotes}")
+        self.update_label.bind("<Button-1>", partial(self.cancel_update))
+        self.update_label.grid(row=3, column=0, sticky=tk.EW, padx=5, pady=5)
+
+    def cancel_update(self, tkEvent=None) -> None:
+        """ Skip installing the update on exit """
+        if not self.updater or self.update_label is None: return
+        self.updater.install_update = False
+        self.update_label.destroy()
+        self.update_label = None
 
     def show_notice(self) -> None:
         """ Display the pending NOTICES.md entry, if any """

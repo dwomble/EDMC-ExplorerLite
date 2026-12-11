@@ -64,7 +64,7 @@ def plugin_app(parent:tk.Frame) -> tk.Widget:
     """ Return a TK Frame for adding to the EDMC main window. """
     assert Context.store is not None and Context.overlay_backend is not None, "plugin_app called before plugin_start3"
     restore_last_session(Context.store, explorer_state) # shows the last known system/body immediately, before any journal event
-    Context.panel = ExplorerPanel(parent, Context.store, explorer_state, Context.notices)
+    Context.panel = ExplorerPanel(parent, Context.store, explorer_state, Context.notices, Context.updater)
     Context.history_view = HistoryView(parent, Context.store, explorer_state)
     Context.panel.on_history_open = Context.history_view.open
     Context.summary_overlay = SystemSummaryOverlay(Context.overlay_backend, Context.panel) # needs panel's row formatting, so built after it
