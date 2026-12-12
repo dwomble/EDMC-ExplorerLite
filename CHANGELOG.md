@@ -1,6 +1,6 @@
 # EDMC-ExplorerLite Changelog
 
-## v2.1.0 2026-12-11
+## v2.1.0 2026-12-12
 
 ### New Features
 
