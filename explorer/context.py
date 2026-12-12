@@ -11,8 +11,8 @@ from explorer.utils.updater import Notices, Updater, Version
 @dataclass
 class Context:
     """ The runtime objects load.py's EDMC hooks build. Only load.py and tests touch it; everything else is handed what it needs. """
-    plugin_dir:str|None = None
-    plugin_version:Version|None = None
+    plugin_dir:str = ''
+    plugin_version:Version = Version.coerce('0.0.0')
 
     updater:Updater|None = None
     notices:Notices|None = None

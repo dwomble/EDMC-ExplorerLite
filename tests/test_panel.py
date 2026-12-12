@@ -1501,5 +1501,20 @@ class TestNoticeDisplay:
         assert Context.panel.notice is None
         assert Context.notices.pending_notice is None
 
+    def test_update_notice_cancels_install(self, harness:TestHarness) -> None:
+        from explorer.context import Context
+        from explorer.utils.updater import Version
+        assert Context.updater is not None and Context.panel is not None
+        u = Context.updater
+        u.update_available, u.install_update, u.zip_downloaded, u.update_version = True, True, "x.zip", Version("9.9.9")
+
+        Context.panel.show_update()
+        assert Context.panel.update_label is not None
+        assert "9.9.9 will be installed on exit" in Context.panel.update_label.cget("text")
+
+        Context.panel.cancel_update()
+        assert Context.panel.update_label is None and not u.install_update
+        u.update_available, u.zip_downloaded = False, ""
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
