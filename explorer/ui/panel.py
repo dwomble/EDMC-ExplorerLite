@@ -186,11 +186,11 @@ class ExplorerPanel:
         if not ready and tries < 12: self.frame.after(10000, self.show_update, tries + 1)
         if not ready or u is None or self.update_label is not None: return
 
-        self.update_label = th.Label(self.view.expanded, text=f"Version {u.update_version} will be installed on exit. Click to cancel.",
+        self.update_label = th.Label(self.frame, text=f"Version {u.update_version} will be installed on exit. Click to cancel.",
                                      anchor=tk.W, justify=tk.LEFT, cursor="hand2")
         if u.releasenotes: th.Tooltip(self.update_label, markdown=f"Release notes:\n{u.releasenotes}")
         self.update_label.bind("<Button-1>", partial(self.cancel_update))
-        self.update_label.grid(row=3, column=0, sticky=tk.EW, padx=5, pady=5)
+        self.update_label.grid(column=0, sticky=tk.EW, padx=5, pady=5)
 
     def cancel_update(self, tkEvent=None) -> None:
         """ Skip installing the update on exit """
