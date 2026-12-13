@@ -10,7 +10,9 @@
 
 A lightweight, self-contained exploration and exobiology assistant for [EDMC](https://github.com/EDCD/EDMarketConnector).
 
-<img width="478" height="47" alt="Screenshot 2026-08-16 215121" src="https://github.com/user-attachments/assets/92830698-5053-4837-85f4-17b48ed7cbc1" />
+<img width="489" height="46" alt="Screenshot 2026-12-12 182646" src="https://github.com/user-attachments/assets/e98789a7-cf19-4d75-a9c4-481592ddad4d" />
+<br/>
+<img width="478" height="47" alt="Dark Theme" src="https://github.com/user-attachments/assets/92830698-5053-4837-85f4-17b48ed7cbc1" />
 
 At every stage of exploring a system ExplorerLite tells you whether it's worth your time and what's worth doing next, in a clean, compact panel that gets out of the way when there's nothing to report. It's designed to be lightweight and self-contained with overlay support for single-screen/heads-up operation.
 
@@ -28,6 +30,8 @@ At every stage of exploring a system ExplorerLite tells you whether it's worth y
 - History browser with running sold/pending totals for both cartography and exobiology.
 
 <img width="477" height="173" alt="Screenshot 2026-08-16 183627" src="https://github.com/user-attachments/assets/15b6d141-8385-47ee-ba5d-9474bd56aaa6" />
+<br />
+<img width="498" height="103" alt="Screenshot 2026-12-12 182452" src="https://github.com/user-attachments/assets/7d89aece-1ccc-4dae-b3a6-8760bb052d29" />
 
 ## Installation
 
